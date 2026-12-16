@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
+import { getSessionUser, unauthorized } from '@/lib/session';
 
 const RULES_DIR = path.join(process.cwd(), 'data', 'heal-rules');
 
@@ -88,6 +89,8 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    if (!(await getSessionUser())) return unauthorized();
+
     const body = await req.json();
     const { domain, pages, brandName, newFixes } = body;
 

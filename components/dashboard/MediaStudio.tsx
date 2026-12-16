@@ -42,7 +42,7 @@ interface MediaStudioProps {
     theme?: string;
     referenceImage?: string;
   }) => Promise<any>;
-  onPushToSocialQueue: (asset: any) => void;
+  onPushToSocial: (asset: any) => void;
 }
 
 const FORMATS = [
@@ -124,7 +124,7 @@ export function MediaStudio({
   user,
   mediaAssets,
   onGenerateMedia,
-  onPushToSocialQueue
+  onPushToSocial
 }: MediaStudioProps) {
   const brandDomain = project?.domain || '';
   const cleanDomain = brandDomain.replace(/^(https?:\/\/)?(www\.)?/, '').replace(/\/$/, '');
@@ -617,7 +617,7 @@ export function MediaStudio({
                     </button>
                     <button
                       type="button"
-                      onClick={() => onPushToSocialQueue(activeAsset)}
+                      onClick={() => onPushToSocial(activeAsset)}
                       className="py-2.5 bg-white hover:bg-[#faf8f5] text-[#2b1b12] border border-[#e4d6c6] rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
                     >
                       <Share2 className="w-3.5 h-3.5 text-blue-600" />
@@ -715,7 +715,7 @@ export function MediaStudio({
                     </a>
                     <button
                       type="button"
-                      onClick={() => onPushToSocialQueue(activeAsset)}
+                      onClick={() => onPushToSocial(activeAsset)}
                       className="py-2.5 bg-white border border-[#e4d6c6] text-[#2b1b12] rounded-xl text-xs font-bold text-center flex items-center justify-center gap-1.5 shadow-2xs"
                     >
                       <Share2 className="w-3.5 h-3.5 text-blue-600" />

@@ -26,7 +26,8 @@ import {
   Sliders,
   Layers
 } from 'lucide-react';
-import { BlogArticle, detectTechStack, TechStackDetection } from '@/lib/blogEngine';
+import { getPlan } from '@/types';
+import { ArticleType, BlogArticle, detectTechStack, TechStackDetection } from '@/lib/blogEngine';
 
 const GithubIcon = ({ className = 'w-4 h-4' }: { className?: string }) => (
   <svg className={className} fill="currentColor" viewBox="0 0 24 24">
@@ -237,6 +238,8 @@ export function BlogsWorkspace({ project, user, onRefreshBrand }: BlogsWorkspace
   // 3. Article Generator State
   const [keyword, setKeyword] = useState('');
   const [tone, setTone] = useState('Professional & Authoritative');
+  const seoArticlesIncluded = getPlan(user?.plan).articleFocus !== 'AEO only';
+  const [articleType, setArticleType] = useState<ArticleType>('humanized-aeo');
   const [wordCountTarget, setWordCountTarget] = useState(1500);
   const [includeFaq, setIncludeFaq] = useState(true);
   const [includeToc, setIncludeToc] = useState(true);
@@ -322,6 +325,7 @@ export function BlogsWorkspace({ project, user, onRefreshBrand }: BlogsWorkspace
         body: JSON.stringify({
           keyword: selectedKw,
           tone,
+          articleType,
           wordCountTarget,
           includeFaq,
           includeToc,
@@ -355,7 +359,11 @@ export function BlogsWorkspace({ project, user, onRefreshBrand }: BlogsWorkspace
         } catch {}
         return next;
       });
-      setToastMessage(`✓ Generated "${data.article.title}" successfully!`);
+      setToastMessage(
+        data.article.articleType
+          ? `✓ Generated "${data.article.title}" successfully!`
+          : 'The AI writer is unavailable, so this is a template draft and not a humanized article. Try again shortly.'
+      );
     } catch (err: any) {
       console.error(err);
       setToastMessage(`Error: ${err.message || 'Generation failed'}`);
@@ -693,6 +701,22 @@ export function BlogsWorkspace({ project, user, onRefreshBrand }: BlogsWorkspace
                 </select>
                 <ChevronDown className="w-4 h-4 text-[#7a5242] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
+            </div>
+
+            {/* Article Type */}
+            <div className="space-y-0.5 sm:space-y-1">
+              <label htmlFor="article-type" className="text-[10.5px] sm:text-[11px] font-bold text-[#2b1b12]">Article Type</label>
+              <select
+                id="article-type"
+                value={articleType}
+                onChange={(e) => setArticleType(e.target.value as ArticleType)}
+                className="w-full px-2 py-1.5 sm:py-2 text-[11px] sm:text-xs font-medium bg-[#f8f3ec] border border-[#e4d6c6] rounded-xl text-[#2b1b12] focus:outline-none focus:border-[#c5a059]"
+              >
+                <option value="humanized-aeo">Humanized article: AEO (get quoted by AI)</option>
+                <option value="humanized-seo" disabled={!seoArticlesIncluded}>
+                  Humanized article: SEO (rank in search){seoArticlesIncluded ? '' : ' · Growth plan and up'}
+                </option>
+              </select>
             </div>
 
             {/* Controls: Tone & Word Count */}
@@ -1304,6 +1328,12 @@ export function BlogsWorkspace({ project, user, onRefreshBrand }: BlogsWorkspace
                     <span>Target Keyword: <strong className="text-[#2b1b12]">{art.keyword}</strong></span>
                     <span>•</span>
                     <span>{art.wordCount} words</span>
+                    {art.articleType && (
+                      <>
+                        <span>•</span>
+                        <span>Humanized {art.articleType === 'humanized-aeo' ? 'AEO' : 'SEO'}</span>
+                      </>
+                    )}
                     <span>•</span>
                     <span>{art.readingTime}</span>
                     {art.lastPublishedAt && (

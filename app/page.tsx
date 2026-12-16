@@ -8,6 +8,7 @@ import { ConnectDomainModal } from '@/components/domain/ConnectDomainModal';
 import { PricingSection } from '@/components/pricing/PricingSection';
 import { PricingModal } from '@/components/pricing/PricingModal';
 import { Navbar } from '@/components/ui/Navbar';
+import { clearStoredUser } from '@/lib/clientSession';
 
 export default function HomePage() {
   const router = useRouter();
@@ -52,18 +53,17 @@ export default function HomePage() {
       router.push('/login');
       return;
     }
-    const isExempt = user.email === 'founder@rankmonk.in' || user.role === 'owner';
-    if (!user.paid && !isExempt) {
+    if (!user.paid && user.role !== 'owner') {
       setPricingModalOpen(true);
       return;
     }
     router.push('/dashboard');
   };
 
-  const handleLogout = (e: React.MouseEvent) => {
+  const handleLogout = async (e: React.MouseEvent) => {
     e.preventDefault();
-    localStorage.removeItem('rankmonk_user');
-    localStorage.removeItem('rankmonk_active_user_v3');
+    clearStoredUser();
+    await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
     setUser(null);
     router.push('/login');
   };
@@ -100,7 +100,7 @@ export default function HomePage() {
 
                 {/* Hero Lead Text */}
                 <p className="text-sm sm:text-base text-[#6f5a4c] leading-relaxed max-w-xl mb-7 text-center lg:text-left mx-auto lg:mx-0">
-                  Rank Monk writes your blogs, schedules your multi-channel posts, engineers your visuals, and fixes your SEO—so you stop juggling five disconnected tools and start dominating modern organic search.
+                  Rank Monk writes your blogs, schedules your social posts, engineers your visuals, and fixes your SEO—so you stop juggling disconnected tools and start dominating modern organic search.
                 </p>
 
                 {/* Primary Interactive Centerpiece: The Instant Domain Scanner */}
@@ -443,7 +443,7 @@ export default function HomePage() {
                 <div className="animate-fade-in">
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '8px' }}>
                     <span className="tag text-[10px] sm:text-xs">Omnichannel Micro-Hooks</span>
-                    <span style={{ color: 'var(--success)', fontWeight: 700, fontSize: '0.85rem' }}>Scheduled for 10:15 AM EST</span>
+                    <span style={{ color: 'var(--success)', fontWeight: 700, fontSize: '0.85rem' }}>Ready to publish</span>
                   </div>
                   <h3 style={{ fontFamily: 'var(--font-heading)', fontSize: 'clamp(1.1rem, 2.3vw, 1.35rem)', color: 'var(--ink)', marginBottom: '8px' }}>
                     LinkedIn Carousel & X Thread Auto-Derived
@@ -535,13 +535,13 @@ export default function HomePage() {
                     One Unified Growth Engine
                   </h3>
                   <p style={{ color: '#d7c4b2', fontSize: '0.84rem', lineHeight: 1.45, margin: '0 0 12px' }}>
-                    All five tools converged into one autonomous loop. Plans start from only ₹10,000/mo.
+                    All five converged into one autonomous loop. Plans start from ₹10,000/mo.
                   </p>
                   <div style={{ fontFamily: 'var(--font-heading)', fontSize: 'clamp(1.5rem, 3.5vw, 2.1rem)', color: '#fbf6ef', marginBottom: '10px' }}>
-                    ₹10,000 – ₹20,000 <small style={{ fontSize: '0.82rem', color: '#d7c4b2' }}>/ mo</small>
+                    ₹10,000 – ₹40,000 <small style={{ fontSize: '0.82rem', color: '#d7c4b2' }}>/ mo</small>
                   </div>
                   <div style={{ background: 'rgba(93, 122, 79, 0.3)', border: '1px solid #84e1bc', color: '#84e1bc', padding: '8px 12px', borderRadius: '10px', fontWeight: 700, fontSize: '0.86rem', textAlign: 'center', marginBottom: '14px' }}>
-                    Save Over 85% each month
+                    Save over 90% with Starter
                   </div>
                   <a
                     href="#pricing-section"
@@ -556,7 +556,7 @@ export default function HomePage() {
         </section>
 
         {/* ==========================================================================
-             6. PRICING SECTION (FIXED CARDS WITH 99.99% TEST COUPON)
+             6. PRICING SECTION 
              ========================================================================== */}
         <PricingSection />
 
@@ -575,7 +575,7 @@ export default function HomePage() {
               <details open>
                 <summary>How does Rank Monk learn my brand voice?</summary>
                 <p>
-                  Enter your domain and our crawler immediately extracts your tone, past articles, palette, and audience to construct a calibrated voice model.
+                  Enter your domain and our crawler immediately extracts your tone, past articles, palette, and audience so every article sounds like your brand.
                 </p>
               </details>
 
@@ -587,9 +587,9 @@ export default function HomePage() {
               </details>
 
               <details>
-                <summary>Can I change or cancel my plan at any time?</summary>
+                <summary>How long do plans run?</summary>
                 <p>
-                  Yes. Upgrade, downgrade, or cancel anytime directly from your settings. No long-term contracts, no cancellation penalties.
+                  Every plan runs for 6 months and is priced per month. You can move to a bigger plan from your settings.
                 </p>
               </details>
 

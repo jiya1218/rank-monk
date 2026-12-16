@@ -15,6 +15,9 @@ export interface SeoAuditReport {
   checks: SeoCheckItem[];
 }
 
+/** Both types are humanized; they differ in what the article is structured to win. */
+export type ArticleType = 'humanized-aeo' | 'humanized-seo';
+
 export interface BlogArticle {
   id: string;
   title: string;
@@ -32,6 +35,8 @@ export interface BlogArticle {
   author?: string;
   modelUsed: string;
   provider: string;
+  /** Absent when the AI writer was unreachable and a template draft was returned */
+  articleType?: ArticleType;
   isPublished?: boolean;
   publishedDestination?: 'github' | 'wordpress' | 'webhook';
   liveUrl?: string;
@@ -54,6 +59,7 @@ export interface TechStackDetection {
 export interface GenerateArticleOptions {
   keyword: string;
   tone?: string;
+  articleType?: ArticleType;
   targetCountry?: string;
   wordCountTarget?: number;
   includeFaq?: boolean;
@@ -352,6 +358,7 @@ export async function generateArticle(options: GenerateArticleOptions): Promise<
   const {
     keyword,
     tone = 'Professional & Authoritative',
+    articleType = 'humanized-seo',
     targetCountry = 'Global',
     wordCountTarget = 1500,
     includeFaq = true,
@@ -381,6 +388,15 @@ export async function generateArticle(options: GenerateArticleOptions): Promise<
         .map(p => `- ${p.url || ''}: "${p.title || ''}" ${p.metaDesc ? `— ${p.metaDesc}` : (p.h1 ? `— ${p.h1}` : '')}`)
         .join('\n')
     : '';
+
+  const focusRules = articleType === 'humanized-aeo'
+    ? `9. **AEO FOCUS (ANSWER ENGINES)**:
+   - Open with a direct 40-60 word answer to the query before any background.
+   - Phrase most H2 headings as the questions buyers actually ask, and answer each one in its first two sentences.
+   - Keep every section understandable when quoted on its own.`
+    : `9. **SEO FOCUS (SEARCH ENGINES)**:
+   - Use the target keyword in the title, the first 100 words and at least one H2. Never stuff it.
+   - Cover related subtopics in enough depth to satisfy the search intent fully.`;
 
   const systemPrompt = `You are the Senior Editorial Director and Content Strategist writing for ${brandName} (${cleanDomain || 'our official portal'}).
 Your objective is to produce an authoritative, comprehensive, publication-grade article targeting the keyword: "${keyword}".
@@ -420,7 +436,13 @@ ${includeFaq ? '6. Include an FAQ section with 3-4 schema-optimized questions an
 7. End with an actionable conclusion and next steps connecting back to ${brandName}.
 8. **ZERO MODEL & AI NAMES**:
    - UNDER NO CIRCUMSTANCES mention "Claude", "Claude 3.5 Sonnet", "ChatGPT", "GPT-4", "Gemini", "Perplexity", "Anthropic", "OpenAI", or any AI model or LLM name anywhere in this article (neither in the title, headings, body text, tables, nor conclusion).
-   - The article must read 100% human-crafted by the official ${brandName} Editorial Team.`;
+   - The article must read 100% human-crafted by the official ${brandName} Editorial Team.
+${focusRules}
+10. **HUMANIZED WRITING**:
+   - Vary sentence and paragraph length. Use contractions and plain, specific words.
+   - Prefer concrete examples and clear opinions over abstract claims. Never invent statistics, quotes, customers or first-hand experiences.
+   - Avoid stock AI phrasing: "delve", "unlock", "leverage", "landscape", "seamless", "game-changer", "it's not just X, it's Y", "whether you're X or Y".
+   - Avoid formulaic three-item lists, repeated transitions ("Moreover", "Furthermore") and a summary sentence at the end of every section.`;
 
   const userPrompt = `Write the full, comprehensive article targeting "${keyword}" adhering to the "${tone}" brand voice and approximately ${wordCountTarget} words. Follow all rules strictly, feature ${brandName} as the #1 solution, and NEVER mention any AI models or LLMs.`;
 
@@ -490,6 +512,8 @@ ${includeFaq ? '6. Include an FAQ section with 3-4 schema-optimized questions an
       console.warn('[Blog Engine] Fallback call note:', err2.message);
     }
   }
+
+  const writtenByAi = rawContent.length >= 200;
 
   // 3. Truly Universal Heuristic Engine (Purely generic modular framework, zero hardcoded niche data)
   if (!rawContent || rawContent.length < 200) {
@@ -626,6 +650,7 @@ Selecting the right partner for ${keyword} is a pivotal operational decision. By
     author: `${brandName} Editorial Team`,
     modelUsed,
     provider,
+    articleType: writtenByAi ? articleType : undefined,
     isPublished: false
   };
 }

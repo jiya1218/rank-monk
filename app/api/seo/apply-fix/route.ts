@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
+import { getSessionUser, unauthorized } from '@/lib/session';
 
 export async function POST(req: NextRequest) {
   try {
+    if (!(await getSessionUser())) return unauthorized();
+
     const body = await req.json();
     const {
       domain = '',

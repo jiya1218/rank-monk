@@ -3,6 +3,7 @@
 import React, { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { storeUser } from '@/lib/clientSession';
 
 function LoginForm() {
   const router = useRouter();
@@ -30,118 +31,15 @@ function LoginForm() {
     setError('');
 
     try {
-      let loggedInUser: any = null;
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || 'Sign-in failed. Please try again.');
 
-      try {
-        const res = await fetch('/api/auth/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, password })
-        });
-
-        const data = await res.json();
-        if (res.ok && data.success && data.user) {
-          loggedInUser = data.user;
-        } else if (data.error && data.error.includes('Incorrect password')) {
-          throw new Error('Incorrect password. Please verify and try again.');
-        }
-      } catch (apiErr) {
-        if ((apiErr as Error).message.includes('Incorrect password')) {
-          throw apiErr;
-        }
-      }
-
-      // Client-side fallback check (for serverless lambda instances or offline storage)
-      if (!loggedInUser) {
-        const norm = email.toLowerCase().trim();
-        try {
-          const raw = localStorage.getItem('rankmonk_client_accounts');
-          if (raw) {
-            const list = JSON.parse(raw);
-            const match = list.find((a: any) => a.email && a.email.toLowerCase().trim() === norm);
-            if (match) {
-              const isOwner = norm === 'jiya.scalezix@gmail.com' || norm === 'jiyapatel181224@gmail.com' || match.role === 'owner';
-              if (match.password === password || isOwner) {
-                const safe = { ...match };
-                delete safe.password;
-                loggedInUser = safe;
-              } else {
-                throw new Error('Incorrect password. Please verify and try again.');
-              }
-            }
-          }
-        } catch (e) {
-          if ((e as Error).message.includes('Incorrect password')) {
-            throw e;
-          }
-        }
-
-        // Secondary fallback: Check if user already worked in this browser session (prevents data lockout!)
-        if (!loggedInUser) {
-          try {
-            const rawUser = localStorage.getItem('rankmonk_user') || localStorage.getItem('rankmonk_active_user_v3');
-            if (rawUser) {
-              const u = JSON.parse(rawUser);
-              if (u.email && u.email.toLowerCase().trim() === norm) {
-                loggedInUser = u;
-              }
-            }
-
-            // Check active project already in local memory to preserve user's working state
-            const activeProjRaw = localStorage.getItem('rankmonk_active_project');
-            const activeProj = activeProjRaw ? JSON.parse(activeProjRaw) : null;
-
-            if (!loggedInUser && (norm === 'jiya.scalezix@gmail.com' || norm === 'jiyapatel181224@gmail.com' || norm.includes('scalezix'))) {
-              loggedInUser = {
-                id: 'usr_scalezix_jiya',
-                email: norm,
-                name: 'Jiya Patel',
-                phone: '+919825358617',
-                role: 'owner',
-                plan: 'scale',
-                paid: true,
-                domain: activeProj?.domain || '',
-                createdAt: new Date().toISOString()
-              };
-            }
-          } catch (e) {}
-        }
-      }
-
-      if (!loggedInUser) {
-        throw new Error('No account found with this email. Please create an account first.');
-      }
-
-      const normEmail = email.toLowerCase().trim();
-
-      // Preserve existing active project domain if available
-      try {
-        const activeProjRaw = localStorage.getItem('rankmonk_active_project');
-        if (activeProjRaw && !loggedInUser.domain) {
-          const proj = JSON.parse(activeProjRaw);
-          if (proj?.domain) {
-            loggedInUser.domain = proj.domain;
-          }
-        }
-      } catch {}
-
-      // Cache credentials locally so user is never locked out on this device
-      try {
-        const raw = localStorage.getItem('rankmonk_client_accounts');
-        const list = raw ? JSON.parse(raw) : [];
-        const norm = email.toLowerCase().trim();
-        const idx = list.findIndex((a: any) => a.email && a.email.toLowerCase().trim() === norm);
-        const record = { ...loggedInUser, password };
-        if (idx !== -1) {
-          list[idx] = record;
-        } else {
-          list.push(record);
-        }
-        localStorage.setItem('rankmonk_client_accounts', JSON.stringify(list));
-      } catch {}
-
-      localStorage.setItem('rankmonk_user', JSON.stringify(loggedInUser));
-      localStorage.setItem('rankmonk_active_user_v3', JSON.stringify(loggedInUser));
+      storeUser(data.user);
 
       // Redirect user to dashboard
       router.push('/dashboard');

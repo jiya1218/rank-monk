@@ -2,10 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import { getSessionUser, unauthorized } from '@/lib/session';
 
 // Helper: Get user integration storage path
 function getStoragePath(email: string, domain?: string): string {
-  const cleanEmail = (email || 'anonymous').toLowerCase().trim().replace(/[^a-z0-9._-]/g, '_');
+  // Encoded, not simplified: a+b@x.com and a_b@x.com must not share a folder
+  const cleanEmail = encodeURIComponent(email.toLowerCase().trim());
   const baseDir = path.join(process.cwd(), 'data', 'user-integrations', cleanEmail);
   if (!fs.existsSync(baseDir)) {
     fs.mkdirSync(baseDir, { recursive: true });
@@ -67,14 +69,15 @@ export async function POST(req: NextRequest) {
 
 async function handleGscQuery(req: NextRequest) {
   try {
+    const user = await getSessionUser();
+    if (!user) return unauthorized();
+    const { email } = user;
     const { searchParams } = new URL(req.url);
-    let email = searchParams.get('email') || '';
     let domain = searchParams.get('domain') || '';
 
     if (req.method === 'POST') {
       try {
         const body = await req.json();
-        if (body.email) email = body.email;
         if (body.domain) domain = body.domain;
       } catch {}
     }

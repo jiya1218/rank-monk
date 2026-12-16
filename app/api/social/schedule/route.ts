@@ -1,188 +1,152 @@
-import { NextRequest, NextResponse } from 'next/server';
-import fs from 'fs';
-import path from 'path';
+import { createHash, randomUUID } from 'crypto';
+import { NextResponse } from 'next/server';
+import { getSessionUser, unauthorized } from '@/lib/session';
+import { getSupabaseAdmin } from '@/lib/supabase';
 
-interface ScheduledPost {
-  id: string;
-  email: string;
-  content: string;
-  mediaUrl?: string;
-  platforms: string[]; // e.g. ['linkedin', 'twitter', 'facebook', 'instagram']
-  accounts?: any[]; // full account credentials including tokens
-  scheduledAt: string; // ISO string
-  status: 'queued' | 'publishing' | 'published' | 'failed' | 'cancelled';
-  createdAt: string;
-  publishedAt?: string;
-  results?: any[];
-  error?: string;
-}
+const TABLE = 'scheduled_social_posts';
+const BUCKET = 'social-media';
+const PLATFORMS = ['instagram', 'facebook', 'linkedin', 'twitter'];
+const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+const MAX_WAITING = 100;
 
-function getScheduleDir(): string {
-  const dir = path.join(process.cwd(), 'data', 'social-schedule');
-  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-  return dir;
-}
+const fail = (error: string, status: number) => NextResponse.json({ success: false, error }, { status });
 
-function getScheduleFile(email: string): string {
-  const cleanEmail = (email || 'default').toLowerCase().trim().replace(/[^a-z0-9._-]/g, '_');
-  return path.join(getScheduleDir(), `${cleanEmail}.json`);
-}
+// Stored as a hash so the queue holds no customer emails
+const getOwner = async () => {
+  const user = await getSessionUser();
+  return user ? createHash('sha256').update(user.email).digest('hex') : null;
+};
 
-function readQueue(email: string): ScheduledPost[] {
-  const filePath = getScheduleFile(email);
-  if (!fs.existsSync(filePath)) return [];
+const isSetUp = () => Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY && process.env.CRON_SECRET);
+
+const serverError = (err: unknown) => {
+  console.error('[Social schedule]', (err as Error).message);
+  return fail('The schedule could not be reached. Please try again.', 500);
+};
+
+export async function GET() {
+  const owner = await getOwner();
+  if (!owner) return unauthorized();
+  if (!isSetUp()) return NextResponse.json({ success: true, posts: [] });
+
   try {
-    const raw = fs.readFileSync(filePath, 'utf8');
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    const { data, error } = await getSupabaseAdmin()
+      .from(TABLE)
+      .select('id, content, image_url, platforms, scheduled_at, status, attempted_at, error')
+      .eq('owner_hash', owner)
+      .order('scheduled_at', { ascending: false })
+      .limit(MAX_WAITING);
+    if (error) throw new Error(error.message);
+    return NextResponse.json({ success: true, posts: data });
+  } catch (err) {
+    return serverError(err);
+  }
+}
+
+export async function POST(req: Request) {
+  const owner = await getOwner();
+  if (!owner) return unauthorized();
+  if (!isSetUp()) return fail('Scheduling is not set up on this site yet.', 503);
+
+  let body: any;
+  let image: FormDataEntryValue | null;
+  try {
+    const form = await req.formData();
+    body = JSON.parse(String(form.get('post')));
+    image = form.get('image');
   } catch {
-    return [];
+    return fail('Invalid post.', 400);
   }
-}
 
-function writeQueue(email: string, queue: ScheduledPost[]): void {
-  const filePath = getScheduleFile(email);
+  const content = typeof body?.content === 'string' ? body.content.trim() : '';
+  const when = new Date(body?.scheduledAt);
+  const accounts = (Array.isArray(body?.accounts) ? body.accounts : []).map((a: any) => ({
+    platform: String(a?.platform || ''),
+    id: String(a?.id || ''),
+    token: String(a?.token || '')
+  }));
+  let imageUrl: string | null = null;
+  if (typeof body?.imageUrl === 'string' && body.imageUrl) {
+    if (!body.imageUrl.startsWith('https://') || body.imageUrl.length > 4000) return fail('That image cannot be used.', 400);
+    imageUrl = body.imageUrl;
+  }
+
+  if (content.length > 5000) return fail('The caption is too long.', 400);
+  if (isNaN(when.getTime()) || when.getTime() <= Date.now()) return fail('Pick a time in the future.', 400);
+  if (
+    accounts.length === 0 ||
+    accounts.length > PLATFORMS.length ||
+    accounts.some((a: any) => !PLATFORMS.includes(a.platform) || !a.id || !a.token || a.token.length > 2000)
+  ) {
+    return fail('Connect a social account first.', 400);
+  }
+
+  let jpeg: Buffer | null = null;
+  if (image instanceof File) {
+    if (image.size > MAX_IMAGE_BYTES) return fail('The image is too large.', 400);
+    jpeg = Buffer.from(await image.arrayBuffer());
+    if (jpeg[0] !== 0xff || jpeg[1] !== 0xd8) return fail('The image must be a JPEG.', 400);
+  }
+
+  if (!content && !jpeg && !imageUrl) return fail('Write a caption or attach an image first.', 400);
+  if (accounts.some((a: any) => a.platform === 'instagram') && !jpeg && !imageUrl) {
+    return fail('Instagram posts need an image.', 400);
+  }
+
   try {
-    fs.writeFileSync(filePath, JSON.stringify(queue, null, 2), 'utf8');
-  } catch (err) {
-    console.error('Failed to write schedule queue:', err);
-  }
-}
+    const db = getSupabaseAdmin();
+    const { count, error: countError } = await db
+      .from(TABLE)
+      .select('id', { count: 'exact', head: true })
+      .eq('owner_hash', owner)
+      .eq('status', 'scheduled');
+    if (countError) throw new Error(countError.message);
+    if ((count || 0) >= MAX_WAITING) return fail(`You can have up to ${MAX_WAITING} posts waiting.`, 400);
 
-// Process due items automatically whenever requested
-async function processDueItems(email: string, queue: ScheduledPost[], origin: string): Promise<ScheduledPost[]> {
-  const now = Date.now();
-  let updated = false;
-
-  for (const item of queue) {
-    if (item.status === 'queued') {
-      const scheduledTime = new Date(item.scheduledAt).getTime();
-      // If due or overdue
-      if (!isNaN(scheduledTime) && scheduledTime <= now) {
-        item.status = 'publishing';
-        updated = true;
-
-        const results: any[] = [];
-        let hasError = false;
-
-        // If accounts are stored, execute actual dispatch
-        const accountsToPublish = item.accounts || [];
-
-        if (accountsToPublish.length > 0) {
-          for (const acc of accountsToPublish) {
-            try {
-              const res = await fetch(`${origin}/api/social/publish`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  platform: acc.platform,
-                  accountId: acc.id || acc.accountId,
-                  accessToken: acc.accessToken || acc.token,
-                  message: item.content,
-                  imageUrl: item.mediaUrl
-                })
-              });
-              const data = await res.json();
-              results.push({ platform: acc.platform, success: res.ok && data.success, data });
-            } catch (postErr) {
-              hasError = true;
-              results.push({ platform: acc.platform, success: false, error: (postErr as Error).message });
-            }
-          }
-        } else {
-          // If no accounts bound, mark published with local simulated confirmation
-          results.push({ platform: item.platforms.join(', '), success: true, note: 'Processed on schedule' });
-        }
-
-        item.results = results;
-        item.status = hasError && results.every(r => !r.success) ? 'failed' : 'published';
-        item.publishedAt = new Date().toISOString();
-      }
-    }
-  }
-
-  if (updated) {
-    writeQueue(email, queue);
-  }
-
-  return queue;
-}
-
-export async function GET(req: NextRequest) {
-  try {
-    const { searchParams } = new URL(req.url);
-    const email = searchParams.get('email') || 'default';
-    const origin = req.nextUrl.origin;
-
-    let queue = readQueue(email);
-    queue = await processDueItems(email, queue, origin);
-
-    return NextResponse.json({
-      success: true,
-      queue,
-      totalQueued: queue.filter(q => q.status === 'queued').length,
-      totalPublished: queue.filter(q => q.status === 'published').length
-    });
-  } catch (err) {
-    return NextResponse.json({ success: false, error: (err as Error).message }, { status: 500 });
-  }
-}
-
-export async function POST(req: NextRequest) {
-  try {
-    const body = await req.json();
-    const { email, content, mediaUrl, platforms, accounts, scheduledAt } = body;
-
-    if (!content || !scheduledAt) {
-      return NextResponse.json({ success: false, error: 'Content and scheduledAt are required.' }, { status: 400 });
+    const id = randomUUID();
+    if (jpeg) {
+      const { error } = await db.storage.from(BUCKET).upload(`${id}.jpg`, jpeg, { contentType: 'image/jpeg' });
+      if (error) throw new Error(error.message);
+      imageUrl = db.storage.from(BUCKET).getPublicUrl(`${id}.jpg`).data.publicUrl;
     }
 
-    const cleanEmail = email || 'default';
-    const scheduledDate = new Date(scheduledAt);
-    if (isNaN(scheduledDate.getTime())) {
-      return NextResponse.json({ success: false, error: 'Invalid scheduledAt datetime.' }, { status: 400 });
-    }
-
-    const queue = readQueue(cleanEmail);
-
-    const newPost: ScheduledPost = {
-      id: `sch_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-      email: cleanEmail,
+    const { error } = await db.from(TABLE).insert({
+      id,
+      owner_hash: owner,
       content,
-      mediaUrl: mediaUrl || '',
-      platforms: Array.isArray(platforms) && platforms.length > 0 ? platforms : ['linkedin', 'twitter'],
-      accounts: Array.isArray(accounts) ? accounts : [],
-      scheduledAt: scheduledDate.toISOString(),
-      status: 'queued',
-      createdAt: new Date().toISOString()
-    };
-
-    queue.unshift(newPost);
-    writeQueue(cleanEmail, queue);
-
-    return NextResponse.json({ success: true, post: newPost });
+      image_url: imageUrl,
+      accounts,
+      platforms: accounts.map((a: any) => a.platform),
+      scheduled_at: when.toISOString()
+    });
+    if (error) throw new Error(error.message);
+    return NextResponse.json({ success: true, id });
   } catch (err) {
-    return NextResponse.json({ success: false, error: (err as Error).message }, { status: 500 });
+    return serverError(err);
   }
 }
 
-export async function DELETE(req: NextRequest) {
+/** Cancels a waiting post, or clears a finished one from the list. */
+export async function DELETE(req: Request) {
+  const owner = await getOwner();
+  if (!owner) return unauthorized();
+  const id = new URL(req.url).searchParams.get('id') || '';
+  if (!/^[0-9a-f-]{36}$/.test(id)) return fail('Post id required.', 400);
+
   try {
-    const { searchParams } = new URL(req.url);
-    const email = searchParams.get('email') || 'default';
-    const id = searchParams.get('id');
-
-    if (!id) {
-      return NextResponse.json({ success: false, error: 'Post id required.' }, { status: 400 });
-    }
-
-    let queue = readQueue(email);
-    queue = queue.filter(item => item.id !== id);
-    writeQueue(email, queue);
-
-    return NextResponse.json({ success: true, remaining: queue.length });
+    const db = getSupabaseAdmin();
+    const { data, error } = await db
+      .from(TABLE)
+      .delete()
+      .eq('id', id)
+      .eq('owner_hash', owner)
+      .neq('status', 'publishing')
+      .select('id, status');
+    if (error) throw new Error(error.message);
+    if (!data?.length) return fail('This post is already being sent or no longer exists.', 409);
+    if (data[0].status === 'scheduled') await db.storage.from(BUCKET).remove([`${id}.jpg`]);
+    return NextResponse.json({ success: true, status: data[0].status });
   } catch (err) {
-    return NextResponse.json({ success: false, error: (err as Error).message }, { status: 500 });
+    return serverError(err);
   }
 }
-

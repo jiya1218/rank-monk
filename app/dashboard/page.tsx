@@ -15,6 +15,9 @@ import { IntegrationsWorkspace } from '@/components/dashboard/IntegrationsWorksp
 import { ReportsWorkspace } from '@/components/dashboard/ReportsWorkspace';
 import { AeoGeoWorkspace } from '@/components/dashboard/AeoGeoWorkspace';
 import { DomainCrawlerProgress } from '@/components/domain/DomainCrawlerProgress';
+import { BugReportForm } from '@/components/dashboard/BugReportForm';
+import { PLAN_MONTHS, formatINR, getPlan } from '@/types';
+import { clearStoredUser, fetchUser, storeUser } from '@/lib/clientSession';
 import { semanticSortPalette, auditPageForGeo } from '@/lib/brandExtractor';
 
 const buildUniversalProject = (rawDomain?: string, rawName?: string) => {
@@ -71,13 +74,8 @@ export default function DashboardPage() {
   const [simulating, setSimulating] = useState(false);
   const [simResult, setSimResult] = useState<any>(null);
 
-  // Social Queue State
-  const [socialPlatform, setSocialPlatform] = useState<'linkedin' | 'twitter' | 'instagram'>('linkedin');
-  const [socialPostText, setSocialPostText] = useState('');
-  const [socialScheduledPosts, setSocialScheduledPosts] = useState([
-    { id: 'soc_1', platform: 'linkedin', text: '5 crucial reasons generative AI citations will surpass traditional Google SERPs in 2026. Here is the framework:', date: 'Tomorrow at 10:30 AM', status: 'Scheduled' },
-    { id: 'soc_2', platform: 'twitter', text: 'Why SEO without AEO (AI Engine Optimization) is half the battle. A thread on brand knowledge graph structuring 🧵👇', date: 'Friday at 2:15 PM', status: 'Scheduled' }
-  ]);
+  // Draft handed from Media Studio to Social Studio
+  const [socialDraft, setSocialDraft] = useState<{ text: string; imageUrl: string } | null>(null);
 
   // Multi-Domain Workspace Management (Universal for all authenticated users)
   const isSuperAdminTester = Boolean(user);
@@ -91,18 +89,21 @@ export default function DashboardPage() {
   const [showAccountDropdown, setShowAccountDropdown] = useState(false);
 
   useEffect(() => {
+    const load = async () => {
     // 1. Verify User Session & Subscription
     try {
-      const rawUser = localStorage.getItem('rankmonk_user') || localStorage.getItem('rankmonk_active_user_v3');
-      if (!rawUser) {
+      const signedIn = await fetchUser();
+      if (!signedIn) {
+        clearStoredUser();
         router.push('/login');
         return;
       }
-      const u = JSON.parse(rawUser);
+      const cached = JSON.parse(localStorage.getItem('rankmonk_user') || 'null');
+      const u = { ...signedIn, domain: signedIn.domain || (cached?.email === signedIn.email && cached.domain) || '' };
+      storeUser(u);
       setUser(u);
 
-      const isExempt = u.email === 'founder@rankmonk.in' || u.role === 'owner';
-      if (!u.paid && !isExempt) {
+      if (!u.paid && u.role !== 'owner') {
         setPricingModalOpen(true);
       }
 
@@ -353,6 +354,8 @@ export default function DashboardPage() {
     } finally {
       setLoadingWorkspace(false);
     }
+    };
+    load();
   }, [router]);
 
   // Cloud Persistence Sync: Auto-restore user's integrations on login / project switch
@@ -461,7 +464,7 @@ export default function DashboardPage() {
           fetch('/api/user/update-domain', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email: user.email, domain: cleanDomainName })
+            body: JSON.stringify({ domain: cleanDomainName })
           }).catch(() => {});
         } catch (e) {}
       }
@@ -680,18 +683,11 @@ export default function DashboardPage() {
     return newAsset;
   };
 
-  // Push Generated Post to Social Queue
-  const handlePushToSocialQueue = (asset: any) => {
-    const postText = `${asset.headline || ''}\n\n${asset.caption || asset.prompt}\n\n${(asset.hashtags || []).join(' ')}`;
-    const newPost = {
-      id: `soc_${Date.now()}`,
-      platform: 'instagram',
-      text: postText.trim(),
-      date: 'Tomorrow at 11:30 AM',
-      status: 'Scheduled'
-    };
-    setSocialScheduledPosts([newPost, ...socialScheduledPosts]);
-    alert('✓ Post successfully added to Social Queue for Instagram!');
+  // Open a generated post as a draft in Social Studio
+  const handlePushToSocial = (asset: any) => {
+    const text = `${asset.headline || ''}\n\n${asset.caption || asset.prompt}\n\n${(asset.hashtags || []).join(' ')}`.trim();
+    setSocialDraft({ text, imageUrl: asset.url || '' });
+    setActiveTab('social');
   };
 
   // Handle Simulate AEO Query (Live Bedrock Nova Pro / Dynamic Engine)
@@ -797,6 +793,8 @@ export default function DashboardPage() {
     }
     window.location.href = '/login';
   };
+
+  const plan = getPlan(user?.plan);
 
   if (loadingWorkspace) {
     return (
@@ -1095,7 +1093,7 @@ export default function DashboardPage() {
               {user ? user.name || (user.email ? user.email.split('@')[0] : 'Subscriber') : 'Subscriber'}
             </div>
             <div className="text-[10px] text-[#7a5242] uppercase font-semibold">
-              {user ? user.plan || 'Scale' : 'Scale'} Tier • Active
+              {plan.name} Plan • Active
             </div>
           </div>
 
@@ -1122,7 +1120,7 @@ export default function DashboardPage() {
                     {maskEmail(user?.email)}
                   </div>
                   <div className="text-[9.5px] font-bold text-[#5d7a4f] uppercase tracking-wide mt-0.5">
-                    {user?.plan || 'Scale'} Tier • Active
+                    {plan.name} Plan • Active
                   </div>
                 </div>
               </div>
@@ -1263,7 +1261,7 @@ export default function DashboardPage() {
                   {user?.name || (user?.email ? user.email.split('@')[0] : 'Subscriber')}
                 </div>
                 <div className="text-[10px] text-slate-400 font-semibold">
-                  {user?.plan || 'Scale'} Plan
+                  {plan.name} Plan
                 </div>
               </div>
             </div>
@@ -1332,7 +1330,7 @@ export default function DashboardPage() {
               user={user}
               mediaAssets={generatedMediaList}
               onGenerateMedia={handleGenerateMediaStudio}
-              onPushToSocialQueue={handlePushToSocialQueue}
+              onPushToSocial={handlePushToSocial}
             />
           )}
 
@@ -1342,6 +1340,7 @@ export default function DashboardPage() {
               project={project}
               user={user}
               mediaAssets={generatedMediaList}
+              initialDraft={socialDraft}
               onNavigateToIntegrations={() => setActiveTab('integrations')}
             />
           )}
@@ -1377,7 +1376,7 @@ export default function DashboardPage() {
             <div className="space-y-6 animate-fade-in max-w-4xl">
               <div>
                 <h1 className="font-editorial text-3xl font-bold text-[#2b1b12]">Plan & Settings</h1>
-                <p className="text-xs text-[#6f5a4c]">Account subscription tier, single fixed domain lock, and quota usage</p>
+                <p className="text-xs text-[#6f5a4c]">Your account, what your plan includes, and bug reports</p>
               </div>
 
               {/* Account Card */}
@@ -1400,50 +1399,39 @@ export default function DashboardPage() {
                 <div className="flex justify-between items-center border-b border-[#e4d6c6] pb-3">
                   <div>
                     <h3 className="font-editorial text-lg font-bold text-[#2b1b12]">
-                      {user?.plan || 'Scale'} Tier Subscription
+                      {plan.name} Plan
                     </h3>
-                    <p className="text-xs text-[#5d7a4f] font-semibold">Active & Renews Monthly</p>
+                    <p className="text-xs text-[#5d7a4f] font-semibold">{formatINR(plan.priceMonthly)} per month · {PLAN_MONTHS}-month plan</p>
                   </div>
                   <button
                     onClick={() => setPricingModalOpen(true)}
                     className="text-xs font-bold text-[#7a5242] hover:text-[#2b1b12] underline cursor-pointer"
                   >
-                    Manage Tier
+                    Change Plan
                   </button>
                 </div>
 
-                <div className="space-y-3 text-xs">
-                  <div>
-                    <div className="flex justify-between text-[#6f5a4c] mb-1 font-semibold">
-                      <span>Monthly AI Articles Used</span>
-                      <span>2 / Unlimited</span>
+                <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  {[
+                    ['Humanized articles', `${plan.articles} over ${PLAN_MONTHS} months (${plan.articleFocus})`],
+                    ['AI image generation', `${plan.images} over ${PLAN_MONTHS} months`],
+                    ['Social media scheduler', 'Included'],
+                    ['AI engines tracked', String(plan.engines)],
+                    ['Prompts tracked', `${plan.promptsPerMonth} per month`],
+                    ['Content on cited domains', plan.citedDomainContent ? 'Included' : 'Analysis only'],
+                    ['Website audit + fixes', plan.websiteAudit || 'Not included'],
+                    ['Backlink outreach', `${plan.backlinks} over ${PLAN_MONTHS} months`],
+                    ['Visibility reporting', plan.reporting]
+                  ].map(([label, value]) => (
+                    <div key={label} className="p-3 bg-[#f8f3ec] border border-[#e4d6c6] rounded-xl">
+                      <dt className="text-[#6f5a4c]">{label}</dt>
+                      <dd className="m-0 font-bold text-[#2b1b12]">{value}</dd>
                     </div>
-                    <div className="w-full h-1.5 bg-[#f1e8dc] rounded-full overflow-hidden">
-                      <div className="h-full bg-[#5d7a4f] rounded-full" style={{ width: '10%' }} />
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="flex justify-between text-[#6f5a4c] mb-1 font-semibold">
-                      <span>Crawl Pages Analyzed</span>
-                      <span>{(project.crawledPages || []).length} / 500 Pages</span>
-                    </div>
-                    <div className="w-full h-1.5 bg-[#f1e8dc] rounded-full overflow-hidden">
-                      <div className="h-full bg-[#5d7a4f] rounded-full" style={{ width: '8%' }} />
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="flex justify-between text-[#6f5a4c] mb-1 font-semibold">
-                      <span>AI Media Studio Generations</span>
-                      <span>{generatedMediaList.length} / 100 Assets</span>
-                    </div>
-                    <div className="w-full h-1.5 bg-[#f1e8dc] rounded-full overflow-hidden">
-                      <div className="h-full bg-[#5d7a4f] rounded-full" style={{ width: '12%' }} />
-                    </div>
-                  </div>
-                </div>
+                  ))}
+                </dl>
               </div>
+
+              <BugReportForm email={user?.email} domain={project.domain} />
             </div>
           )}
         </main>

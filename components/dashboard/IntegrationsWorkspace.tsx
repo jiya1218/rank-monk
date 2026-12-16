@@ -726,7 +726,7 @@ export function IntegrationsWorkspace({ project, user, onNavigateToSocial }: Int
                 SOCIAL CHANNELS
               </h2>
               <p className="text-xs text-[#6f5a4c] mt-0.5">
-                Auto-schedule posts and track engagement stats across handles.
+                Schedule and publish posts to your connected handles.
               </p>
             </div>
 
@@ -1146,7 +1146,7 @@ export function IntegrationsWorkspace({ project, user, onNavigateToSocial }: Int
               </div>
 
               <p className="text-xs text-[#6f5a4c]">
-                Connect your official handle to enable 1-click organic post scheduling and visual carousels directly from Social Studio.
+                Connect your official handle to enable 1-click post scheduling, publishing and visual carousels directly from Social Studio.
               </p>
 
               <div className="flex gap-2 pt-2">
@@ -1309,7 +1309,7 @@ export function IntegrationsWorkspace({ project, user, onNavigateToSocial }: Int
                       <strong>LinkedIn:</strong> Have your company page or personal profile credentials ready.
                     </li>
                     <li>
-                      Click <strong>Connect</strong> next to any channel to authorize scheduling.
+                      Click <strong>Connect</strong> next to any channel to authorize scheduling and publishing.
                     </li>
                   </ol>
                 </div>

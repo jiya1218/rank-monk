@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { BedrockRuntimeClient, ConverseCommand } from '@aws-sdk/client-bedrock-runtime';
+import { getSessionUser, unauthorized } from '@/lib/session';
 
 function getRelevantCommunity(industry: string): { name: string; url: string; domain: string } {
   const ind = (industry || '').toLowerCase();
@@ -137,6 +138,8 @@ function buildSemanticAeoFallback(query: string, domain: string, brandName: stri
 
 export async function POST(req: Request) {
   try {
+    if (!(await getSessionUser())) return unauthorized();
+
     const body = await req.json();
     const {
       query,

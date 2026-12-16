@@ -1,13 +1,17 @@
 import { NextResponse } from 'next/server';
+import { getSessionUser, unauthorized } from '@/lib/session';
 import { PLAN_CONFIG, type PlanTier } from '@/types';
 
 export async function POST(req: Request) {
   try {
-    const { plan = 'grow', cycle = 'monthly', email, couponCode = '' } = await req.json();
+    const user = await getSessionUser();
+    if (!user) return unauthorized();
+    const { email } = user;
+    const { plan = 'grow', couponCode = '' } = await req.json();
 
     const tier = (plan as PlanTier) in PLAN_CONFIG ? (plan as PlanTier) : 'grow';
     const planInfo = PLAN_CONFIG[tier];
-    let baseAmountINR = cycle === 'annual' ? planInfo.priceAnnual : planInfo.priceMonthly;
+    const baseAmountINR = planInfo.priceMonthly;
 
     // Check for 100% Free Test Discount Coupon (RANKMONK100, RANKMONK001, FREE100)
     const normalizedCoupon = (couponCode || '').trim().toUpperCase();
@@ -58,7 +62,7 @@ export async function POST(req: Request) {
             notes: {
               plan_id: tier,
               plan_name: planInfo.name,
-              billing_cycle: cycle,
+              billing_cycle: 'monthly',
               user_email: email || 'client@rankmonk.in',
               coupon_applied: normalizedCoupon || 'none'
             }
@@ -90,7 +94,7 @@ export async function POST(req: Request) {
         currency: 'INR',
         keyId,
         plan: tier,
-        cycle,
+        cycle: 'monthly',
         email,
         couponApplied: !!normalizedCoupon,
         couponCode: normalizedCoupon,

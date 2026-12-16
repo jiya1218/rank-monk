@@ -61,7 +61,6 @@ export function Navbar({ onOpenConnectModal }: NavbarProps) {
       user.paid === true ||
       user.role === 'owner' ||
       user.role === 'admin' ||
-      user.email === 'founder@rankmonk.in' ||
       (user as any).is_active === true;
 
     if (!isActiveUser) {

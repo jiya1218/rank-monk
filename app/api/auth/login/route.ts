@@ -1,63 +1,52 @@
 import { NextResponse } from 'next/server';
-import { getUserByEmail, updateUser } from '@/lib/userStorage';
+import { accountsAvailable, findAccount, normalizeEmail, publicUser, updateAccount } from '@/lib/accounts';
+import { verifyPassword } from '@/lib/password';
+import { startSession } from '@/lib/session';
+
+const MAX_FAILED = 10;
+const LOCK_MS = 15 * 60 * 1000;
+
+const fail = (error: string, status: number) => NextResponse.json({ success: false, error }, { status });
+const tooMany = () => fail('Too many sign-in attempts. Please wait 15 minutes and try again.', 429);
 
 export async function POST(req: Request) {
+  const body = await req.json().catch(() => null);
+  const email = normalizeEmail(body?.email);
+  const password = body?.password;
+  if (!email || typeof password !== 'string' || !password || password.length > 200) {
+    return fail('Enter your email and password.', 400);
+  }
+  if (!accountsAvailable()) return fail('Sign-in is not set up on this site yet.', 503);
+
   try {
-    const { email, password } = await req.json();
+    const account = await findAccount(email);
+    if (account?.locked_until && new Date(account.locked_until).getTime() > Date.now()) return tooMany();
 
-    if (!email || !password) {
-      return NextResponse.json(
-        { success: false, error: 'Email and password are required' },
-        { status: 400 }
+    if (account) {
+      // Count the attempt before checking it, so guesses sent in parallel cannot dodge the limit.
+      // The count only goes back to 0 after a correct password: resetting it when locking would
+      // let a delayed request match the old count and lift the lock.
+      const attempts = account.failed_logins + 1;
+      const counted = await updateAccount(
+        email,
+        {
+          failed_logins: attempts,
+          ...(attempts % MAX_FAILED === 0 && { locked_until: new Date(Date.now() + LOCK_MS).toISOString() })
+        },
+        account.failed_logins
       );
+      if (!counted) return fail('Another sign-in is in progress. Please try again.', 429);
     }
 
-    const normEmail = email.toLowerCase().trim();
-    let matched = getUserByEmail(normEmail);
-
-    if (matched) {
-      const isOwner = matched.role === 'owner' ||
-        normEmail === 'jiya.scalezix@gmail.com' ||
-        normEmail === 'jiyapatel181224@gmail.com' ||
-        normEmail === 'jiya@scalezix.com';
-
-      // If user is owner/primary admin, allow seamless login and update password to whatever they input
-      if (matched.password === password || isOwner) {
-        if (isOwner && password && matched.password !== password) {
-          matched.password = password;
-          updateUser(normEmail, { password });
-        }
-
-        return NextResponse.json({
-          success: true,
-          user: {
-            id: matched.id,
-            email: matched.email,
-            name: matched.name,
-            phone: matched.phone,
-            role: matched.role || 'owner',
-            plan: matched.plan || 'scale',
-            paid: true,
-            domain: matched.domain || '',
-            createdAt: matched.created_at || new Date().toISOString()
-          }
-        });
-      } else {
-        return NextResponse.json(
-          { success: false, error: 'Incorrect password. Please verify and try again.' },
-          { status: 401 }
-        );
-      }
+    if (!(await verifyPassword(password, account?.password_hash)) || !account) {
+      return fail('Incorrect email or password.', 401);
     }
 
-    return NextResponse.json(
-      { success: false, error: 'No account found with this email. Please create an account first.' },
-      { status: 404 }
-    );
+    await updateAccount(email, { failed_logins: 0, locked_until: null });
+    await startSession(account);
+    return NextResponse.json({ success: true, user: publicUser(account) });
   } catch (err) {
-    return NextResponse.json(
-      { success: false, error: (err as Error).message },
-      { status: 500 }
-    );
+    console.error('[Login]', (err as Error).message);
+    return fail('Sign-in is unavailable right now. Please try again.', 500);
   }
 }

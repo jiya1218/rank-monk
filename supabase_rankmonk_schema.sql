@@ -504,3 +504,16 @@ values (
   'B2B SaaS',
   'Founders, CMOs, and Marketing Leaders'
 ) on conflict (id) do nothing;
+
+-- Bug reports submitted from dashboard Settings.
+-- RLS is on with no policies: only the server's service role can read or write.
+create table if not exists public.bug_reports (
+  id text primary key,
+  email text,
+  domain text,
+  title text not null,
+  details text not null,
+  user_agent text,
+  created_at timestamptz not null default now()
+);
+alter table public.bug_reports enable row level security;

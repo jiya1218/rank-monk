@@ -276,7 +276,7 @@ export default function FeaturesPage() {
             </div>
             <h3 className="text-lg font-bold text-[#2b1b12] font-editorial">Omnichannel Social Studio</h3>
             <p className="text-xs text-[#6f5a4c] leading-relaxed">
-              Turns long-form content into high-converting posts for LinkedIn, X/Twitter, Instagram, and Facebook with automated multi-channel scheduling and native preview cards.
+              Turns long-form content into high-converting posts for LinkedIn, X/Twitter, Instagram, and Facebook with post scheduling, direct publishing and native preview cards.
             </p>
           </div>
 

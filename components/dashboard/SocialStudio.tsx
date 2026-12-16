@@ -3,7 +3,6 @@
 import React, { useState, useEffect } from 'react';
 import {
   Share2,
-  Calendar,
   Clock,
   Sparkles,
   Image as ImageIcon,
@@ -20,6 +19,28 @@ import {
   BookOpen
 } from 'lucide-react';
 import { UniversalZoomModal } from '@/components/ui/UniversalZoomModal';
+import {
+  addToHistory,
+  formatPostTime,
+  listScheduled,
+  publishPost,
+  readHistory,
+  removeFromHistory,
+  removeScheduled,
+  schedulePost,
+  type SocialPost
+} from '@/lib/socialQueue';
+
+/** Local time in the format a datetime-local input expects */
+const toInputValue = (date: Date) =>
+  new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+
+const tomorrowAtTen = () => {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  d.setHours(10, 0, 0, 0);
+  return toInputValue(d);
+};
 
 const Instagram = ({ className = "w-5 h-5" }: { className?: string }) => (
   <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -60,39 +81,25 @@ interface SocialAccount {
   connectedAt: string;
 }
 
-interface SocialPost {
-  id: string;
-  platforms: ('instagram' | 'facebook' | 'linkedin' | 'twitter')[];
-  text: string;
-  imageUrl?: string;
-  scheduledDate: string;
-  status: 'Scheduled' | 'Published' | 'Failed';
-  liveUrl?: string;
-}
-
 interface SocialStudioProps {
   project: any;
   user: any;
   mediaAssets?: any[];
+  /** Post handed over from Media Studio */
+  initialDraft?: { text: string; imageUrl: string } | null;
   onNavigateToIntegrations?: () => void;
 }
 
-export function SocialStudio({ project, user, mediaAssets = [], onNavigateToIntegrations }: SocialStudioProps) {
+export function SocialStudio({ project, user, mediaAssets = [], initialDraft, onNavigateToIntegrations }: SocialStudioProps) {
   const [accounts, setAccounts] = useState<SocialAccount[]>([]);
   const [selectedPlatforms, setSelectedPlatforms] = useState<('instagram' | 'facebook' | 'linkedin' | 'twitter')[]>(['instagram']);
-  const [postText, setPostText] = useState('');
-  const [selectedMediaUrl, setSelectedMediaUrl] = useState('');
-  // Real scheduler default: Tomorrow at 10:00 AM
-  const getDefaultScheduleTime = () => {
-    const d = new Date();
-    d.setDate(d.getDate() + 1);
-    d.setHours(10, 0, 0, 0);
-    const local = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
-    return local.toISOString().slice(0, 16);
-  };
-  const [scheduledDateTime, setScheduledDateTime] = useState<string>(getDefaultScheduleTime());
+  const [postText, setPostText] = useState(initialDraft?.text || '');
+  const [selectedMediaUrl, setSelectedMediaUrl] = useState(initialDraft?.imageUrl || '');
   const [previewPlatform, setPreviewPlatform] = useState<'instagram' | 'facebook' | 'linkedin' | 'twitter'>('instagram');
-  const [scheduledPosts, setScheduledPosts] = useState<SocialPost[]>([]);
+  const [scheduled, setScheduled] = useState<SocialPost[]>([]);
+  const [history, setHistory] = useState<SocialPost[]>([]);
+  const [isScheduling, setIsScheduling] = useState(false);
+  const [scheduledDateTime, setScheduledDateTime] = useState(tomorrowAtTen);
   const [isPublishing, setIsPublishing] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [mediaPickerOpen, setMediaPickerOpen] = useState(false);
@@ -106,48 +113,22 @@ export function SocialStudio({ project, user, mediaAssets = [], onNavigateToInte
     setTimeout(() => setToastMessage(null), 3500);
   };
 
-  // Sync scheduled posts from server queue
-  const fetchScheduleQueue = async () => {
-    try {
-      const res = await fetch(`/api/social/schedule?email=${encodeURIComponent(user?.email || 'default')}`);
-      if (res.ok) {
-        const data = await res.json();
-        if (data.success && Array.isArray(data.queue) && data.queue.length > 0) {
-          const mapped: SocialPost[] = data.queue.map((q: any) => ({
-            id: q.id,
-            platforms: q.platforms || [],
-            text: q.content,
-            imageUrl: q.mediaUrl,
-            scheduledDate: new Date(q.scheduledAt).toLocaleString('en-US', {
-              month: 'short',
-              day: 'numeric',
-              hour: 'numeric',
-              minute: '2-digit',
-              hour12: true
-            }),
-            status: q.status === 'published' ? 'Published' : q.status === 'failed' ? 'Failed' : 'Scheduled'
-          }));
-          setScheduledPosts(mapped);
-          localStorage.setItem(`rankmonk_social_queue_${user?.email || 'default'}`, JSON.stringify(mapped));
-        }
-      }
-    } catch {}
-  };
+  const loadScheduled = () =>
+    listScheduled()
+      .then(setScheduled)
+      .catch((err) => console.error('Scheduled posts could not be loaded:', err));
+  const posts = [...scheduled, ...history];
 
-  // 1. Load Connected Social Accounts & Scheduled Queue
+  // 1. Load Connected Social Accounts & Posts
   useEffect(() => {
     const savedAccounts = localStorage.getItem(`rankmonk_social_accounts_${user?.email || 'default'}`);
     if (savedAccounts) {
       try { setAccounts(JSON.parse(savedAccounts)); } catch (e) {}
     }
 
-    const savedPosts = localStorage.getItem(`rankmonk_social_queue_${user?.email || 'default'}`);
-    if (savedPosts) {
-      try { setScheduledPosts(JSON.parse(savedPosts)); } catch (e) {}
-    }
-
-    fetchScheduleQueue();
-    const interval = setInterval(fetchScheduleQueue, 30000);
+    setHistory(readHistory(user?.email));
+    loadScheduled();
+    const interval = setInterval(loadScheduled, 30000);
     return () => clearInterval(interval);
   }, [user?.email]);
 
@@ -263,46 +244,31 @@ What’s your primary organic focus this quarter? Let us know in the comments be
     setIsPublishing(true);
 
     try {
-      let publishedCount = 0;
-      for (const plat of selectedPlatforms) {
-        const account = accounts.find(a => a.platform === plat);
-        if (account) {
-          const res = await fetch('/api/social/publish', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              platform: plat,
-              accountId: account.id,
-              accessToken: account.pageAccessToken || 'mock_token',
-              message: postText,
-              imageUrl: selectedMediaUrl || undefined
-            })
-          });
-          const json = await res.json();
-          if (json.success) publishedCount++;
-        }
-      }
-
-      const newPost: SocialPost = {
-        id: `post_${Date.now()}`,
+      const { publishedTo, errors } = await publishPost(user?.email, {
         platforms: selectedPlatforms,
         text: postText,
-        imageUrl: selectedMediaUrl,
-        scheduledDate: 'Published Just Now',
-        status: 'Published'
-      };
+        imageUrl: selectedMediaUrl
+      });
 
-      const updated = [newPost, ...scheduledPosts];
-      setScheduledPosts(updated);
-      localStorage.setItem(`rankmonk_social_queue_${user?.email || 'default'}`, JSON.stringify(updated));
+      if (publishedTo.length === 0) {
+        showToast(`Not published. ${errors.join('; ')}`);
+        return;
+      }
+
+      addToHistory(user?.email, {
+        id: `post_${Date.now()}`,
+        platforms: publishedTo,
+        text: postText,
+        imageUrl: selectedMediaUrl,
+        status: 'Published',
+        publishedDate: formatPostTime(new Date()),
+        error: errors.length > 0 ? `Not sent to ${errors.join('; ')}` : undefined
+      });
+      setHistory(readHistory(user?.email));
       setPostText('');
       setSelectedMediaUrl('');
 
-      if (publishedCount > 0) {
-        showToast(`🎉 Post published live to ${publishedCount} connected channel(s)!`);
-      } else {
-        showToast('✓ Post added to published archive (connect Meta to publish live to Instagram/Facebook).');
-      }
+      showToast(`🎉 Post published live to ${publishedTo.length} connected channel(s)!`);
     } catch (err) {
       alert('Publishing notice: ' + (err as Error).message);
     } finally {
@@ -310,52 +276,54 @@ What’s your primary organic focus this quarter? Let us know in the comments be
     }
   };
 
-  // Schedule for later with persistent queue API
   const handleSchedulePost = async () => {
-    if (!postText.trim() && !selectedMediaUrl) return;
+    if (!postText.trim() && !selectedMediaUrl) {
+      showToast('Write a caption or attach an image first.');
+      return;
+    }
+    const when = new Date(scheduledDateTime);
+    if (isNaN(when.getTime()) || when.getTime() <= Date.now()) {
+      showToast('Pick a time in the future.');
+      return;
+    }
+    const notConnected = selectedPlatforms.filter(p => !accounts.find(a => a.platform === p)?.pageAccessToken);
+    if (notConnected.length > 0) {
+      showToast(`Not scheduled. Connect first: ${notConnected.join(', ')}.`);
+      return;
+    }
+    if (selectedPlatforms.includes('instagram') && !selectedMediaUrl) {
+      showToast('Instagram posts need an image.');
+      return;
+    }
 
-    const targetAccounts = accounts.filter(a => selectedPlatforms.includes(a.platform as any));
-    const targetDate = new Date(scheduledDateTime);
-    const formattedDate = targetDate.toLocaleString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      hour: 'numeric',
-      minute: '2-digit',
-      hour12: true
-    });
-
-    const newPost: SocialPost = {
-      id: `post_${Date.now()}`,
-      platforms: selectedPlatforms,
-      text: postText,
-      imageUrl: selectedMediaUrl,
-      scheduledDate: formattedDate,
-      status: 'Scheduled'
-    };
-
-    const updated = [newPost, ...scheduledPosts];
-    setScheduledPosts(updated);
-    localStorage.setItem(`rankmonk_social_queue_${user?.email || 'default'}`, JSON.stringify(updated));
-
+    setIsScheduling(true);
     try {
-      await fetch('/api/social/schedule', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: user?.email,
-          content: postText,
-          mediaUrl: selectedMediaUrl,
-          platforms: selectedPlatforms,
-          accounts: targetAccounts,
-          scheduledAt: targetDate.toISOString()
-        })
-      });
-      fetchScheduleQueue();
-    } catch {}
+      await schedulePost(user?.email, { platforms: selectedPlatforms, text: postText, imageUrl: selectedMediaUrl }, when);
+      setPostText('');
+      setSelectedMediaUrl('');
+      showToast(`✓ Scheduled for ${formatPostTime(when)}.`);
+      await loadScheduled();
+    } catch (err) {
+      showToast(`Not scheduled. ${(err as Error).message}`);
+    } finally {
+      setIsScheduling(false);
+    }
+  };
 
-    setPostText('');
-    setSelectedMediaUrl('');
-    showToast(`✓ Post queued for ${formattedDate}! Rank Monk will publish automatically.`);
+  const handleRemovePost = async (post: SocialPost) => {
+    if (!post.scheduledAt) {
+      removeFromHistory(user?.email, post.id);
+      setHistory(readHistory(user?.email));
+      showToast('Removed from this list. The live post is unchanged.');
+      return;
+    }
+    try {
+      const was = await removeScheduled(post.id);
+      showToast(was === 'scheduled' ? 'Scheduled post cancelled.' : 'Removed from this list. Anything already live is unchanged.');
+    } catch (err) {
+      showToast((err as Error).message);
+    }
+    await loadScheduled();
   };
 
   const igAccount = accounts.find(a => a.platform === 'instagram');
@@ -377,7 +345,7 @@ What’s your primary organic focus this quarter? Let us know in the comments be
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h1 className="font-editorial text-3xl font-bold text-[#2b1b12]">Social Media Command Center</h1>
-          <p className="text-xs text-[#6f5a4c]">1-Click official OAuth connection and autonomous scheduled publishing for {brandName}</p>
+          <p className="text-xs text-[#6f5a4c]">1-Click official OAuth connection, scheduling and direct publishing for {brandName}</p>
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -726,29 +694,28 @@ What’s your primary organic focus this quarter? Let us know in the comments be
             )}
           </div>
 
-          {/* Action Footer: Publish Now & Schedule */}
+          {/* Action Footer: Schedule & Publish Now */}
           <div className="pt-4 border-t border-slate-100 flex flex-col sm:flex-row justify-between items-center gap-3">
-            <div className="flex items-center gap-2 w-full sm:w-auto">
-              <Clock className="w-4 h-4 text-[#8a5b13] shrink-0" />
+            <label className="flex items-center gap-2 w-full sm:w-auto">
+              <Clock className="w-4 h-4 text-[#8a5b13] shrink-0" aria-hidden="true" />
+              <span className="sr-only">Schedule date and time</span>
               <input
                 type="datetime-local"
                 value={scheduledDateTime}
+                min={toInputValue(new Date())}
                 onChange={(e) => setScheduledDateTime(e.target.value)}
-                min={new Date().toISOString().slice(0, 16)}
-                className="p-2 bg-[#f8f3ec] border border-[#e4d6c6] rounded-xl text-xs font-semibold text-[#2b1b12] focus:outline-none focus:border-[#c5a059] cursor-pointer"
-                title="Select scheduled date and time"
+                className="w-full p-2 bg-[#f8f3ec] border border-[#e4d6c6] rounded-xl text-xs font-semibold text-[#2b1b12] focus:outline-none focus:border-[#c5a059] cursor-pointer"
               />
-            </div>
-
+            </label>
             <div className="flex items-center gap-2.5 w-full sm:w-auto">
               <button
                 type="button"
                 onClick={handleSchedulePost}
+                disabled={isScheduling}
                 className="flex-1 sm:flex-none px-4 py-2.5 bg-[#f8f3ec] hover:bg-[#f1e8dc] border border-[#e4d6c6] text-[#2b1b12] rounded-xl text-xs font-bold transition-all cursor-pointer"
               >
-                Schedule ⏱️
+                {isScheduling ? 'Scheduling...' : 'Schedule'}
               </button>
-
               <button
                 type="button"
                 onClick={handlePublishNow}
@@ -965,20 +932,20 @@ What’s your primary organic focus this quarter? Let us know in the comments be
         </div>
       </div>
 
-      {/* 3. SCHEDULED POSTS QUEUE & TIMELINE */}
+      {/* 3. SCHEDULED & PUBLISHED POSTS */}
       <div className="bg-white border border-[#e4d6c6] rounded-3xl p-6 shadow-sm space-y-4">
         <div className="flex justify-between items-center pb-3 border-b border-slate-100">
           <div>
-            <h3 className="font-editorial text-lg font-bold text-[#2b1b12]">Upcoming Scheduled Queue</h3>
-            <p className="text-xs text-[#6f5a4c]">Automated background publishing timeline across connected channels</p>
+            <h3 className="font-editorial text-lg font-bold text-[#2b1b12]">Scheduled & Published Posts</h3>
+            <p className="text-xs text-[#6f5a4c]">Scheduled posts go out by themselves, even when Rank Monk is closed.</p>
           </div>
           <span className="text-xs font-bold text-[#7a5242] bg-[#f8f3ec] px-3 py-1 rounded-full border border-[#e4d6c6]">
-            {scheduledPosts.length} Queued
+            {posts.filter(p => p.status === 'Scheduled').length} Scheduled
           </span>
         </div>
 
         <div className="divide-y divide-slate-100">
-          {scheduledPosts.map(post => (
+          {posts.map(post => (
             <div key={post.id} className="py-4 flex flex-col sm:flex-row justify-between sm:items-center gap-3 hover:bg-[#f8f3ec]/50 px-2 rounded-xl transition-colors">
               <div className="flex items-start gap-3.5">
                 {post.imageUrl ? (
@@ -999,9 +966,10 @@ What’s your primary organic focus this quarter? Let us know in the comments be
                         {p}
                       </span>
                     ))}
-                    <span className="text-[11px] text-[#6f5a4c] font-semibold">{post.scheduledDate}</span>
+                    <span className="text-[11px] text-[#6f5a4c] font-semibold">{post.publishedDate || (post.scheduledAt && formatPostTime(new Date(post.scheduledAt)))}</span>
                   </div>
                   <p className="text-xs text-[#2b1b12] line-clamp-2 max-w-xl font-medium">{post.text}</p>
+                  {post.error && <p className="text-[11px] text-red-700 mt-1">{post.error}</p>}
                 </div>
               </div>
 
@@ -1009,22 +977,17 @@ What’s your primary organic focus this quarter? Let us know in the comments be
                 <span className={`px-2.5 py-1 rounded text-[10px] font-bold border ${
                   post.status === 'Published'
                     ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                    : 'bg-amber-50 text-amber-700 border-amber-200'
+                    : post.status === 'Failed'
+                      ? 'bg-red-50 text-red-700 border-red-200'
+                      : 'bg-amber-50 text-amber-700 border-amber-200'
                 }`}>
                   {post.status}
                 </span>
                 <button
-                  onClick={async () => {
-                    setScheduledPosts(prev => prev.filter(p => p.id !== post.id));
-                    try {
-                      await fetch(`/api/social/schedule?email=${encodeURIComponent(user?.email || 'default')}&id=${encodeURIComponent(post.id)}`, {
-                        method: 'DELETE'
-                      });
-                    } catch {}
-                    showToast('Post removed from queue.');
-                  }}
+                  onClick={() => handleRemovePost(post)}
+                  disabled={post.status === 'Publishing'}
                   className="p-1.5 hover:bg-red-50 text-slate-400 hover:text-red-500 rounded-lg transition-colors cursor-pointer"
-                  title="Remove"
+                  title={post.status === 'Scheduled' ? 'Cancel post' : 'Remove from list'}
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>

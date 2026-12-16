@@ -781,7 +781,7 @@ export function DashboardOverview({ project, user, onNavigateTab }: DashboardOve
             { id: 'audit', title: 'SEO', desc: 'Audit, inspect, and optimize your website for search engines.', icon: Search, color: 'text-emerald-600', bg: 'bg-emerald-50' },
             { id: 'blogs', title: 'Blogs', desc: 'Create SEO-optimized blogs with AI and auto-publish.', icon: FileText, color: 'text-indigo-600', bg: 'bg-indigo-50' },
             { id: 'backlinks', title: 'Backlinks', desc: 'Build quality backlinks and improve domain authority.', icon: LinkIcon, color: 'text-blue-600', bg: 'bg-blue-50', isComingSoon: true },
-            { id: 'social', title: 'Social Media', desc: 'Create, schedule & publish across all social platforms.', icon: Share2, color: 'text-pink-600', bg: 'bg-pink-50' },
+            { id: 'social', title: 'Social Media', desc: 'Create, schedule & publish your social posts.', icon: Share2, color: 'text-pink-600', bg: 'bg-pink-50' },
             { id: 'aeo', title: 'AEO / GEO', desc: 'Improve visibility in AI search engines & generative AI.', icon: Sparkles, color: 'text-[#c5a059]', bg: 'bg-[#f1e8dc]' },
             { id: 'media', title: 'Media Studio', desc: 'Generate images, videos & creatives with AI.', isBeta: true, icon: ImageIcon, color: 'text-purple-600', bg: 'bg-purple-50' },
           ].map((mod) => (
@@ -832,7 +832,7 @@ export function DashboardOverview({ project, user, onNavigateTab }: DashboardOve
             { title: `Domain crawl completed for ${project?.domain || 'site'}`, time: '2 mins ago', type: 'crawl', icon: CheckCircle2, color: 'text-emerald-600', bg: 'bg-emerald-50' },
             { title: 'AI Brand Memory & Visual Identity synchronized', time: '15 mins ago', type: 'brand', icon: Sparkles, color: 'text-[#c5a059]', bg: 'bg-[#f1e8dc]' },
             { title: 'New long-form EEAT article drafted in Content Engine', time: '1 hour ago', type: 'blog', icon: FileText, color: 'text-indigo-600', bg: 'bg-indigo-50' },
-            { title: 'Instagram marketing carousel scheduled in Social Queue', time: '3 hours ago', type: 'social', icon: Share2, color: 'text-pink-600', bg: 'bg-pink-50' },
+            { title: 'Instagram marketing carousel drafted in Social Studio', time: '3 hours ago', type: 'social', icon: Share2, color: 'text-pink-600', bg: 'bg-pink-50' },
             { title: 'AEO Entity Knowledge Graph radar calibrated across LLMs', time: '1 day ago', type: 'aeo', icon: Activity, color: 'text-purple-600', bg: 'bg-purple-50' },
           ].map((act, idx) => (
             <div key={idx} className="flex items-center justify-between p-3 rounded-xl bg-[#f8f3ec] border border-[#e4d6c6] text-xs gap-2">

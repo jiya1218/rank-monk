@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { BedrockRuntimeClient, ConverseCommand, InvokeModelCommand } from '@aws-sdk/client-bedrock-runtime';
 import fs from 'fs';
 import path from 'path';
+import { getSessionUser, unauthorized } from '@/lib/session';
 
 // Clean XML / text characters
 function escapeXml(unsafe: string): string {
@@ -1012,6 +1013,8 @@ Respond ONLY with a valid JSON object matching this exact structure:
 
 export async function POST(req: Request) {
   try {
+    if (!(await getSessionUser())) return unauthorized();
+
     const body = await req.json();
     const {
       prompt,

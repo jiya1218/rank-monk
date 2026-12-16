@@ -10,3 +10,6 @@ dist/
 *.zip
 generated_images/
 generated_articles/
+data/bug-reports.jsonl
+data/accounts.json
+data/user-integrations/

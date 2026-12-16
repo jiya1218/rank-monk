@@ -1,12 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { generateArticle } from '@/lib/blogEngine';
+import { getSessionUser, unauthorized } from '@/lib/session';
 
 export async function POST(req: NextRequest) {
   try {
+    if (!(await getSessionUser())) return unauthorized();
+
     const body = await req.json();
     const {
       keyword,
       tone,
+      articleType,
       targetCountry,
       wordCountTarget,
       includeFaq,
@@ -32,6 +36,7 @@ export async function POST(req: NextRequest) {
     const article = await generateArticle({
       keyword: keyword.trim(),
       tone: tone || 'Professional & Authoritative',
+      articleType: articleType === 'humanized-aeo' ? 'humanized-aeo' : 'humanized-seo',
       targetCountry: targetCountry || 'Global',
       wordCountTarget: Number(wordCountTarget) || 1500,
       includeFaq: includeFaq !== false,

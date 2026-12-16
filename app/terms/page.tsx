@@ -18,7 +18,7 @@ export default function TermsPage() {
             </p>
             <h3 className="font-bold text-sm pt-2">1. Subscription &amp; Billing</h3>
             <p>
-              Rank Monk offers three subscription tiers: Seed (₹10,000/mo), Grow (₹20,000/mo), and Scale (₹40,000/mo). All billing is handled through Razorpay. You can cancel or change your tier at any time via your dashboard settings.
+              Rank Monk offers three 6-month plans: Starter (₹10,000/mo), Growth (₹20,000/mo), and Scale (₹40,000/mo). All billing is handled through Razorpay. You can cancel or change your tier at any time via your dashboard settings.
             </p>
             <h3 className="font-bold text-sm pt-2">2. Acceptable Use</h3>
             <p>

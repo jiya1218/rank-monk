@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { testGitHubRepo } from '@/lib/blogEngine';
+import { getSessionUser, unauthorized } from '@/lib/session';
 
 export async function POST(req: NextRequest) {
   try {
+    if (!(await getSessionUser())) return unauthorized();
+
     const body = await req.json();
     const { token, repo, branch, folderPath, brandDomain, contentUrl } = body;
 

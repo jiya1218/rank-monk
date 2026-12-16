@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 import { getSupabaseAdmin } from '@/lib/supabase';
+import { getSessionUser, unauthorized } from '@/lib/session';
 
 // Helper: Ensure directory exists
 function ensureDir(dirPath: string) {
@@ -12,7 +13,8 @@ function ensureDir(dirPath: string) {
 
 // Helper: Get user integration storage path
 function getStoragePath(email: string, domain?: string): string {
-  const cleanEmail = (email || 'anonymous').toLowerCase().trim().replace(/[^a-z0-9._-]/g, '_');
+  // Encoded, not simplified: a+b@x.com and a_b@x.com must not share a folder
+  const cleanEmail = encodeURIComponent(email.toLowerCase().trim());
   const baseDir = path.join(process.cwd(), 'data', 'user-integrations', cleanEmail);
   ensureDir(baseDir);
 
@@ -84,13 +86,11 @@ function readStoredIntegrations(email: string, domain: string) {
 // -------------------------------------------------------------
 export async function GET(req: NextRequest) {
   try {
+    const user = await getSessionUser();
+    if (!user) return unauthorized();
+    const { email } = user;
     const { searchParams } = new URL(req.url);
-    const email = searchParams.get('email') || '';
     const domain = searchParams.get('domain') || '';
-
-    if (!email && !domain) {
-      return NextResponse.json({ success: false, error: 'Email or domain required' }, { status: 400 });
-    }
 
     const cleanDomain = (domain || '').replace(/^(https?:\/\/)?(www\.)?/, '').replace(/\/$/, '').toLowerCase();
     const stored = readStoredIntegrations(email, cleanDomain);
@@ -112,12 +112,10 @@ export async function GET(req: NextRequest) {
 // -------------------------------------------------------------
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
-    const { email, domain, platform, config } = body;
-
-    if (!email) {
-      return NextResponse.json({ success: false, error: 'User email is required to preserve integrations' }, { status: 400 });
-    }
+    const user = await getSessionUser();
+    if (!user) return unauthorized();
+    const { email } = user;
+    const { domain, platform, config } = await req.json();
 
     const cleanDomain = (domain || '').replace(/^(https?:\/\/)?(www\.)?/, '').replace(/\/$/, '').toLowerCase();
     const domainFile = getStoragePath(email, cleanDomain);
@@ -183,12 +181,10 @@ export async function POST(req: NextRequest) {
 // -------------------------------------------------------------
 export async function DELETE(req: NextRequest) {
   try {
-    const body = await req.json();
-    const { email, domain, platform, accountId } = body;
-
-    if (!email) {
-      return NextResponse.json({ success: false, error: 'User email is required' }, { status: 400 });
-    }
+    const user = await getSessionUser();
+    if (!user) return unauthorized();
+    const { email } = user;
+    const { domain, platform, accountId } = await req.json();
 
     const cleanDomain = (domain || '').replace(/^(https?:\/\/)?(www\.)?/, '').replace(/\/$/, '').toLowerCase();
     const domainFile = getStoragePath(email, cleanDomain);
